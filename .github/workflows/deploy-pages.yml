@@ -26,6 +26,7 @@ jobs:
         working-directory: frontend
         env:
           VITE_BASE: /RBM_ERP/
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
         run: |
           npm ci
           npm run build

@@ -34,16 +34,24 @@ export function LoginPage() {
   return (
     <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-lg border border-[#E5E0D5] overflow-hidden">
-        <div className="bg-[#064E3B] px-8 py-8 text-center">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#D4AF37]/20 border border-[#D4AF37]/60 flex items-center justify-center text-[#D4AF37] mb-3">
-            <Crown className="w-7 h-7" />
+        <div className="relative h-48 bg-[#064E3B]">
+          <img
+            src={`${import.meta.env.BASE_URL}rbm-palace.jpg`}
+            alt="RBM Wedding Palace, Dhanbad"
+            className="w-full h-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#064E3B] via-[#064E3B]/55 to-transparent" />
+          <div className="absolute bottom-4 left-6 right-6 text-center">
+            <div className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#D4AF37]/25 border border-[#D4AF37]/70 text-[#D4AF37] mb-1.5 backdrop-blur-sm">
+              <Crown className="w-4 h-4" />
+            </div>
+            <h1 className="font-serif-brand text-2xl font-bold text-white tracking-wide drop-shadow">
+              RBM WEDDING PALACE
+            </h1>
+            <p className="text-[11px] text-[#D4AF37] uppercase tracking-widest mt-0.5 font-semibold">
+              Dhanbad, Jharkhand • Management ERP
+            </p>
           </div>
-          <h1 className="font-serif-brand text-2xl font-bold text-white tracking-wide">
-            RBM WEDDING PALACE
-          </h1>
-          <p className="text-xs text-[#D4AF37] uppercase tracking-widest mt-1 font-medium">
-            Dhanbad, Jharkhand • Management ERP
-          </p>
         </div>
 
         <form onSubmit={handleSubmit} className="p-8 space-y-5">

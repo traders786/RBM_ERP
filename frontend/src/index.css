@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-ivory: #FAF8F5;
+    --emerald-deep: #064E3B;
+    --emerald-mid: #047857;
+    --gold-accent: #D4AF37;
+    --gold-dark: #B45309;
+    --border-warm: #E5E0D5;
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #FAF8F5;
+    color: #1C1917;
+  }
+
+  h1, h2, .font-serif-brand {
+    font-family: 'Playfair Display', Georgia, serif;
+  }
+}

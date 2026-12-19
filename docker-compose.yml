@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: rbm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rbm_user
+      POSTGRES_PASSWORD: rbm_secure_password
+      POSTGRES_DB: rbm_wedding_palace
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  minio:
+    image: minio/minio:latest
+    container_name: rbm-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: rbm_minio_admin
+      MINIO_ROOT_PASSWORD: rbm_minio_password
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+
+  backend:
+    build:
+      context: ./backend
+    container_name: rbm-backend
+    restart: unless-stopped
+    depends_on:
+      - postgres
+      - minio
+    environment:
+      DATABASE_URL: postgresql://rbm_user:rbm_secure_password@postgres:5432/rbm_wedding_palace?schema=public
+      PORT: 3000
+      NODE_ENV: production
+      JWT_ACCESS_SECRET: change-this-in-production-access-secret
+      JWT_REFRESH_SECRET: change-this-in-production-refresh-secret
+      FRONTEND_URL: http://localhost:8080
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: rbm-wedding-palace
+      S3_ACCESS_KEY: rbm_minio_admin
+      S3_SECRET_KEY: rbm_minio_password
+    ports:
+      - "3000:3000"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:3000/api
+    container_name: rbm-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+volumes:
+  pgdata:
+  miniodata:

@@ -1,0 +1,899 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// 1. AUTHENTICATION, ROLES & PERMISSIONS
+// ==========================================
+
+enum RoleCode {
+  SUPER_ADMIN
+  ADMIN
+  RECEPTIONIST
+}
+
+model Role {
+  id              String           @id @default(uuid())
+  code            RoleCode         @unique
+  name            String
+  description     String?
+  isSystem        Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  users           User[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id              String           @id @default(uuid())
+  code            String           @unique
+  module          String
+  description     String?
+  createdAt       DateTime         @default(now())
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String     @id @default(uuid())
+  roleId       String
+  permissionId String
+  granted      Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id                  String         @id @default(uuid())
+  email               String         @unique
+  username            String         @unique
+  fullName            String
+  phone               String?
+  passwordHash        String
+  roleId              String
+  isActive            Boolean        @default(true)
+  failedLoginAttempts Int            @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  passwordResetToken  String?
+  passwordResetExpiry DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  deletedAt           DateTime?
+
+  role           Role           @relation(fields: [roleId], references: [id])
+  sessions       UserSession[]
+  loginHistory   LoginHistory[]
+  auditLogs      AuditLog[]
+  bookingsCreated Booking[]     @relation("BookingCreatedBy")
+  quotationsCreated Quotation[] @relation("QuotationCreatedBy")
+  paymentsRecorded  Payment[]   @relation("PaymentRecordedBy")
+  notifications  Notification[]
+
+  @@index([roleId])
+  @@index([email])
+  @@map("users")
+}
+
+model UserSession {
+  id               String   @id @default(uuid())
+  userId           String
+  refreshTokenHash String
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_sessions")
+}
+
+model LoginHistory {
+  id        String   @id @default(uuid())
+  userId    String?
+  email     String
+  success   Boolean
+  ipAddress String?
+  userAgent String?
+  reason    String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([email])
+  @@map("login_history")
+}
+
+// ==========================================
+// 2. VENUE SECTIONS & FACILITIES
+// ==========================================
+
+enum VenueSectionCode {
+  UPPER_BANQUET_HALL
+  BASEMENT_DINING
+  STAGE_OUTDOOR
+  MIDDLE_FLOOR_ROOMS
+  UPPER_FLOOR_FLATS
+}
+
+model VenueSection {
+  id          String           @id @default(uuid())
+  code        VenueSectionCode @unique
+  name        String
+  floor       String
+  capacity    Int              @default(0)
+  description String?
+  isActive    Boolean          @default(true)
+  isUnderMaintenance Boolean   @default(false)
+  maintenanceNote String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  facilities      Facility[]
+  bookingSections BookingSection[]
+
+  @@map("venue_sections")
+}
+
+model Facility {
+  id             String        @id @default(uuid())
+  name           String
+  code           String        @unique
+  venueSectionId String?
+  category       String
+  description    String?
+  isComplimentary Boolean      @default(false)
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  venueSection VenueSection? @relation(fields: [venueSectionId], references: [id], onDelete: SetNull)
+
+  @@index([venueSectionId])
+  @@map("facilities")
+}
+
+// ==========================================
+// 3. PACKAGES & PRICING CATALOGUE
+// ==========================================
+
+enum PackageCode {
+  RBM_ESSENTIAL
+  RBM_ROYAL_CELEBRATION
+  RBM_GRAND_ROYALE
+}
+
+model Package {
+  id                  String      @id @default(uuid())
+  code                PackageCode @unique
+  name                String
+  tagline             String?
+  description         String?
+  basePrice           Decimal     @db.Decimal(12, 2)
+  includedRoomsCount  Int         @default(5)
+  includesUpperHall   Boolean     @default(false)
+  isActive            Boolean     @default(true)
+  displayOrder        Int         @default(1)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  inclusions PackageInclusion[]
+  exclusions PackageExclusion[]
+  quotations Quotation[]
+  bookings   Booking[]
+
+  @@map("packages")
+}
+
+model PackageInclusion {
+  id          String   @id @default(uuid())
+  packageId   String
+  title       String
+  description String?
+  category    String   @default("VENUE")
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  package Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@index([packageId])
+  @@map("package_inclusions")
+}
+
+model PackageExclusion {
+  id          String   @id @default(uuid())
+  packageId   String
+  title       String
+  description String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  package Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@index([packageId])
+  @@map("package_exclusions")
+}
+
+model PricingCatalogue {
+  id               String   @id @default(uuid())
+  code             String   @unique
+  serviceName      String
+  category         String
+  description      String?
+  price            Decimal  @db.Decimal(12, 2)
+  unit             String   @default("per event")
+  applicableTaxPct Decimal  @default(0) @db.Decimal(5, 2)
+  packageInclusion String?
+  isAvailable      Boolean  @default(true)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  deletedAt        DateTime?
+
+  bookingAddons BookingAddon[]
+
+  @@index([category])
+  @@index([isActive])
+  @@map("pricing_catalogue")
+}
+
+// ==========================================
+// 4. CUSTOMER CRM
+// ==========================================
+
+model Customer {
+  id               String   @id @default(uuid())
+  customerCode     String   @unique
+  fullName         String
+  mobile           String   @unique
+  alternateMobile  String?
+  email            String?
+  address          String?
+  city             String   @default("Dhanbad")
+  state            String   @default("Jharkhand")
+  idProofType      String?
+  idProofNumber    String?
+  whatsappNumber   String?
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  deletedAt        DateTime?
+
+  bookings   Booking[]
+  quotations Quotation[]
+  followups  CustomerFollowup[]
+  payments   Payment[]
+
+  @@index([mobile])
+  @@index([fullName])
+  @@map("customers")
+}
+
+model CustomerFollowup {
+  id           String   @id @default(uuid())
+  customerId   String
+  bookingId    String?
+  followupDate DateTime
+  channel      String   @default("PHONE")
+  notes        String
+  status       String   @default("PENDING")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  booking  Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([customerId])
+  @@index([followupDate])
+  @@map("customer_followups")
+}
+
+// ==========================================
+// 5. QUOTATIONS, BOOKINGS & EVENTS
+// ==========================================
+
+enum BookingStatus {
+  ENQUIRY
+  TENTATIVE
+  QUOTATION_SENT
+  AWAITING_ADVANCE
+  CONFIRMED
+  PARTIALLY_PAID
+  FULLY_PAID
+  EVENT_COMPLETED
+  CANCELLED
+}
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  EXPIRED
+  CONVERTED
+  REJECTED
+}
+
+model Quotation {
+  id                     String          @id @default(uuid())
+  quotationNumber        String          @unique
+  customerId             String
+  packageId              String?
+  createdById            String
+  eventName              String
+  eventType              String          @default("Wedding")
+  eventDate              DateTime
+  eventEndDate           DateTime?
+  startTime              String          @default("10:00")
+  endTime                String          @default("23:00")
+  guestCount             Int             @default(200)
+  includedRooms          Int             @default(5)
+  additionalRooms        Int             @default(0)
+  additionalRoomRate     Decimal         @default(0) @db.Decimal(12, 2)
+  additionalRoomsCharge  Decimal         @default(0) @db.Decimal(12, 2)
+  flatsCount             Int             @default(0)
+  flatRate               Decimal         @default(6000) @db.Decimal(12, 2)
+  flatsCharge            Decimal         @default(0) @db.Decimal(12, 2)
+  basePackagePrice       Decimal         @default(0) @db.Decimal(12, 2)
+  addonsTotal            Decimal         @default(0) @db.Decimal(12, 2)
+  decorationTotal        Decimal         @default(0) @db.Decimal(12, 2)
+  otherCharges           Decimal         @default(0) @db.Decimal(12, 2)
+  subtotal               Decimal         @default(0) @db.Decimal(12, 2)
+  gstPercent             Decimal         @default(0) @db.Decimal(5, 2)
+  gstAmount              Decimal         @default(0) @db.Decimal(12, 2)
+  discountAmount         Decimal         @default(0) @db.Decimal(12, 2)
+  discountReason         String?
+  totalAmount            Decimal         @default(0) @db.Decimal(12, 2)
+  selectedAddonsJson     Json?
+  selectedSectionsJson   Json?
+  notes                  String?
+  validUntil             DateTime
+  status                 QuotationStatus @default(DRAFT)
+  convertedBookingId     String?         @unique
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  customer         Customer @relation(fields: [customerId], references: [id])
+  package          Package? @relation(fields: [packageId], references: [id])
+  createdBy        User     @relation("QuotationCreatedBy", fields: [createdById], references: [id])
+  convertedBooking Booking? @relation("ConvertedFromQuotation", fields: [convertedBookingId], references: [id])
+
+  @@index([customerId])
+  @@index([eventDate])
+  @@map("quotations")
+}
+
+model Booking {
+  id                    String        @id @default(uuid())
+  bookingNumber         String        @unique
+  customerId            String
+  packageId             String?
+  createdById           String
+  eventName             String
+  eventType             String        @default("Wedding")
+  eventStartDate        DateTime
+  eventEndDate          DateTime
+  startTime             String        @default("10:00")
+  endTime               String        @default("23:00")
+  guestCount            Int           @default(200)
+  diningSetup           String?
+  foodingArrangements   String?
+  specialInstructions   String?
+  includedRooms         Int           @default(5)
+  additionalRooms       Int           @default(0)
+  additionalRoomRate    Decimal       @default(0) @db.Decimal(12, 2)
+  additionalRoomsCharge Decimal       @default(0) @db.Decimal(12, 2)
+  flatsCount            Int           @default(0)
+  flatRate              Decimal       @default(6000) @db.Decimal(12, 2)
+  flatsCharge           Decimal       @default(0) @db.Decimal(12, 2)
+  basePackagePrice      Decimal       @default(0) @db.Decimal(12, 2)
+  addonsTotal           Decimal       @default(0) @db.Decimal(12, 2)
+  decorationTotal       Decimal       @default(0) @db.Decimal(12, 2)
+  dieselCharges         Decimal       @default(0) @db.Decimal(12, 2)
+  labourCharges         Decimal       @default(0) @db.Decimal(12, 2)
+  otherCharges          Decimal       @default(0) @db.Decimal(12, 2)
+  gstPercent            Decimal       @default(0) @db.Decimal(5, 2)
+  gstAmount             Decimal       @default(0) @db.Decimal(12, 2)
+  discountAmount        Decimal       @default(0) @db.Decimal(12, 2)
+  discountApprovedBy    String?
+  totalAmount           Decimal       @default(0) @db.Decimal(12, 2)
+  paidAmount            Decimal       @default(0) @db.Decimal(12, 2)
+  balanceAmount         Decimal       @default(0) @db.Decimal(12, 2)
+  status                BookingStatus @default(ENQUIRY)
+  cancellationReason    String?
+  cancelledAt           DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  deletedAt             DateTime?
+
+  customer          Customer             @relation(fields: [customerId], references: [id])
+  package           Package?             @relation(fields: [packageId], references: [id])
+  createdBy         User                 @relation("BookingCreatedBy", fields: [createdById], references: [id])
+  sourceQuotation   Quotation?           @relation("ConvertedFromQuotation")
+  bookingSections   BookingSection[]
+  events            Event[]
+  bookingAddons     BookingAddon[]
+  roomAllocations   RoomAllocation[]
+  flatAllocations   FlatAllocation[]
+  payments          Payment[]
+  invoices          Invoice[]
+  staffAssignments  StaffAssignment[]
+  inventoryAllocations InventoryAllocation[]
+  followups         CustomerFollowup[]
+
+  @@index([customerId])
+  @@index([eventStartDate, eventEndDate])
+  @@index([status])
+  @@map("bookings")
+}
+
+model BookingSection {
+  id             String       @id @default(uuid())
+  bookingId      String
+  venueSectionId String
+  startDateTime  DateTime
+  endDateTime    DateTime
+  notes          String?
+  createdAt      DateTime     @default(now())
+
+  booking      Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  venueSection VenueSection @relation(fields: [venueSectionId], references: [id])
+
+  @@index([venueSectionId, startDateTime, endDateTime])
+  @@index([bookingId])
+  @@map("booking_sections")
+}
+
+model Event {
+  id            String   @id @default(uuid())
+  bookingId     String
+  title         String
+  eventType     String
+  startDateTime DateTime
+  endDateTime   DateTime
+  venueNote     String?
+  guestCount    Int      @default(0)
+  status        String   @default("SCHEDULED")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  booking    Booking          @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  eventMenus EventMenu[]
+  checklists EventChecklist[]
+
+  @@index([bookingId])
+  @@index([startDateTime])
+  @@map("events")
+}
+
+model BookingAddon {
+  id                 String   @id @default(uuid())
+  bookingId          String
+  pricingCatalogueId String?
+  decorationId       String?
+  itemName           String
+  category           String
+  quantity           Int      @default(1)
+  unitPrice          Decimal  @db.Decimal(12, 2)
+  totalPrice         Decimal  @db.Decimal(12, 2)
+  notes              String?
+  createdAt          DateTime @default(now())
+
+  booking          Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  pricingCatalogue PricingCatalogue? @relation(fields: [pricingCatalogueId], references: [id], onDelete: SetNull)
+  decoration       Decoration?       @relation(fields: [decorationId], references: [id], onDelete: SetNull)
+
+  @@index([bookingId])
+  @@map("booking_addons")
+}
+
+// ==========================================
+// 6. ACCOMMODATION: ROOMS & 2BHK FLATS
+// ==========================================
+
+enum RoomStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+  MAINTENANCE
+}
+
+model Room {
+  id          String     @id @default(uuid())
+  roomNumber  String     @unique
+  floor       String     @default("Middle Floor")
+  roomType    String     @default("Deluxe Guest Room")
+  isAc        Boolean    @default(true)
+  baseRate    Decimal    @default(2500) @db.Decimal(12, 2)
+  status      RoomStatus @default(AVAILABLE)
+  notes       String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  allocations RoomAllocation[]
+
+  @@map("rooms")
+}
+
+model RoomAllocation {
+  id               String    @id @default(uuid())
+  roomId           String
+  bookingId        String
+  isIncludedInPkg  Boolean   @default(true)
+  chargeAmount     Decimal   @default(0) @db.Decimal(12, 2)
+  guestName        String?
+  guestPhone       String?
+  checkInAt        DateTime?
+  checkOutAt       DateTime?
+  status           String    @default("ALLOCATED")
+  notes            String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  room    Room    @relation(fields: [roomId], references: [id])
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([roomId])
+  @@index([bookingId])
+  @@map("room_allocations")
+}
+
+model Flat {
+  id          String     @id @default(uuid())
+  flatNumber  String     @unique
+  floor       String     @default("Upper Floor")
+  config      String     @default("2BHK")
+  flatRate    Decimal    @default(6000) @db.Decimal(12, 2)
+  status      RoomStatus @default(AVAILABLE)
+  notes       String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  allocations FlatAllocation[]
+
+  @@map("flats")
+}
+
+model FlatAllocation {
+  id           String    @id @default(uuid())
+  flatId       String
+  bookingId    String
+  chargeAmount Decimal   @default(6000) @db.Decimal(12, 2)
+  paidAmount   Decimal   @default(0) @db.Decimal(12, 2)
+  guestName    String?
+  guestPhone   String?
+  guestCount   Int       @default(4)
+  checkInAt    DateTime?
+  checkOutAt   DateTime?
+  status       String    @default("ALLOCATED")
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  flat    Flat    @relation(fields: [flatId], references: [id])
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([flatId])
+  @@index([bookingId])
+  @@map("flat_allocations")
+}
+
+// ==========================================
+// 7. PAYMENTS, RECEIPTS & INVOICES (IMMUTABLE)
+// ==========================================
+
+enum PaymentMode {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CARD
+  OTHER
+}
+
+enum PaymentType {
+  ADVANCE
+  PARTIAL
+  FINAL_SETTLEMENT
+  REFUND
+  EXTRA_CHARGE
+}
+
+model Payment {
+  id             String      @id @default(uuid())
+  transactionRef String      @unique
+  bookingId      String
+  customerId     String
+  recordedById   String
+  amount         Decimal     @db.Decimal(12, 2)
+  paymentType    PaymentType @default(ADVANCE)
+  paymentMode    PaymentMode @default(UPI)
+  externalRef    String?
+  paymentDate    DateTime    @default(now())
+  notes          String?
+  isRefund       Boolean     @default(false)
+  approvedBy     String?
+  createdAt      DateTime    @default(now())
+
+  booking    Booking         @relation(fields: [bookingId], references: [id])
+  customer   Customer        @relation(fields: [customerId], references: [id])
+  recordedBy User            @relation("PaymentRecordedBy", fields: [recordedById], references: [id])
+  receipt    PaymentReceipt?
+
+  @@index([bookingId])
+  @@index([customerId])
+  @@index([paymentDate])
+  @@map("payments")
+}
+
+model PaymentReceipt {
+  id            String   @id @default(uuid())
+  receiptNumber String   @unique
+  paymentId     String   @unique
+  issuedAt      DateTime @default(now())
+  balanceAfter  Decimal  @db.Decimal(12, 2)
+  pdfUrl        String?
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@map("payment_receipts")
+}
+
+model Invoice {
+  id             String   @id @default(uuid())
+  invoiceNumber  String   @unique
+  bookingId      String
+  subtotal       Decimal  @db.Decimal(12, 2)
+  gstAmount      Decimal  @db.Decimal(12, 2)
+  discountAmount Decimal  @db.Decimal(12, 2)
+  totalAmount    Decimal  @db.Decimal(12, 2)
+  paidAmount     Decimal  @db.Decimal(12, 2)
+  balanceAmount  Decimal  @db.Decimal(12, 2)
+  issuedAt       DateTime @default(now())
+  pdfUrl         String?
+  notes          String?
+
+  booking Booking @relation(fields: [bookingId], references: [id])
+
+  @@index([bookingId])
+  @@map("invoices")
+}
+
+// ==========================================
+// 8. DECORATION, FOOD & MENU MANAGEMENT
+// ==========================================
+
+model Decoration {
+  id               String   @id @default(uuid())
+  name             String
+  category         String
+  description      String?
+  imageUrl         String?
+  price            Decimal  @db.Decimal(12, 2)
+  unit             String   @default("per event")
+  isAvailable      Boolean  @default(true)
+  packageInclusion String?
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  bookingAddons BookingAddon[]
+
+  @@index([category])
+  @@map("decorations")
+}
+
+model FoodCategory {
+  id          String     @id @default(uuid())
+  name        String     @unique
+  description String?
+  sortOrder   Int        @default(0)
+  createdAt   DateTime   @default(now())
+  items       FoodItem[]
+
+  @@map("food_categories")
+}
+
+model FoodItem {
+  id          String       @id @default(uuid())
+  categoryId  String
+  name        String
+  isVeg       Boolean      @default(true)
+  description String?
+  pricePerPlate Decimal?   @db.Decimal(10, 2)
+  isAvailable Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  category FoodCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@index([categoryId])
+  @@map("food_items")
+}
+
+model EventMenu {
+  id                  String   @id @default(uuid())
+  eventId             String
+  cateringVendor      String?
+  guestCount          Int      @default(200)
+  buffetArrangements  String?
+  counterArrangements String?
+  dietaryNotes        String?
+  selectedItemsJson   Json
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+  @@map("event_menus")
+}
+
+// ==========================================
+// 9. STAFF, INVENTORY & EVENT CHECKLISTS
+// ==========================================
+
+model Staff {
+  id          String   @id @default(uuid())
+  staffCode   String   @unique
+  fullName    String
+  role        String
+  phone       String
+  dailyWage   Decimal  @default(0) @db.Decimal(10, 2)
+  isActive    Boolean  @default(true)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  assignments StaffAssignment[]
+
+  @@map("staff")
+}
+
+model StaffAssignment {
+  id          String   @id @default(uuid())
+  staffId     String
+  bookingId   String
+  workRole    String
+  shiftDate   DateTime
+  attended    Boolean  @default(false)
+  labourPaid  Decimal  @default(0) @db.Decimal(10, 2)
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  staff   Staff   @relation(fields: [staffId], references: [id])
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([staffId])
+  @@index([bookingId])
+  @@map("staff_assignments")
+}
+
+model Inventory {
+  id           String   @id @default(uuid())
+  itemCode     String   @unique
+  name         String
+  category     String
+  totalQty     Int      @default(0)
+  availableQty Int      @default(0)
+  condition    String   @default("GOOD")
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  allocations InventoryAllocation[]
+
+  @@map("inventory")
+}
+
+model InventoryAllocation {
+  id          String    @id @default(uuid())
+  inventoryId String
+  bookingId   String
+  quantity    Int
+  returnedQty Int       @default(0)
+  allocatedAt DateTime  @default(now())
+  returnedAt  DateTime?
+  notes       String?
+
+  inventory Inventory @relation(fields: [inventoryId], references: [id])
+  booking   Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([inventoryId])
+  @@index([bookingId])
+  @@map("inventory_allocations")
+}
+
+model EventChecklist {
+  id          String   @id @default(uuid())
+  eventId     String
+  phase       String   // BEFORE_EVENT, DURING_EVENT, AFTER_EVENT
+  taskName    String
+  isCompleted Boolean  @default(false)
+  completedBy String?
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+  @@map("event_checklists")
+}
+
+// ==========================================
+// 10. AUDIT LOGS, NOTIFICATIONS, WHATSAPP & SETTINGS
+// ==========================================
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  action     String
+  entity     String
+  entityId   String?
+  oldValues  Json?
+  newValues  Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String?
+  title     String
+  message   String
+  type      String   @default("INFO")
+  isRead    Boolean  @default(false)
+  link      String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model WhatsappLog {
+  id           String   @id @default(uuid())
+  recipient    String
+  templateName String
+  payload      Json?
+  status       String   @default("QUEUED")
+  providerId   String?
+  errorMessage String?
+  createdAt    DateTime @default(now())
+
+  @@index([recipient])
+  @@map("whatsapp_logs")
+}
+
+model SystemSetting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       String
+  valueType   String   @default("STRING") // STRING, NUMBER, BOOLEAN, JSON
+  description String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("system_settings")
+}
